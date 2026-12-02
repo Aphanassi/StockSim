@@ -12,6 +12,13 @@
         <div>
           <strong>{{ asset.ticker_symbol }}</strong>
           <div class="company">{{ asset.company_name }}</div>
+          <div class="owned-tag">Owned: {{ ownedShares(asset.id) }}</div>
+          <div
+            v-if="ownedShares(asset.id) > 0"
+            :class="['pnl-tag', assetPnl(asset) >= 0 ? 'profit' : 'loss']"
+          >
+            {{ formatSignedMoney(assetPnl(asset)) }} ({{ formatSignedPercent(assetPnlPercent(asset)) }})
+          </div>
         </div>
         <div class="price">${{ asset.current_price.toFixed(2) }}</div>
       </div>
@@ -20,7 +27,16 @@
     <!-- Right Column: Dynamic Price Chart & Trade Execution -->
     <div class="card" v-if="selectedAsset">
       <div class="chart-header">
-        <h2>{{ selectedAsset.company_name }} ({{ selectedAsset.ticker_symbol }})</h2>
+        <div>
+          <h2>{{ selectedAsset.company_name }} ({{ selectedAsset.ticker_symbol }})</h2>
+          <div class="owned-badge">You own: {{ ownedShares(selectedAsset.id) }} share(s)</div>
+          <div v-if="ownedShares(selectedAsset.id) > 0" class="position-summary">
+            <span>Avg Buy: ${{ selectedHolding.avg_buy_price.toFixed(2) }}</span>
+            <span :class="['pnl-badge', assetPnl(selectedAsset) >= 0 ? 'profit' : 'loss']">
+              Gain/Loss: {{ formatSignedMoney(assetPnl(selectedAsset)) }} ({{ formatSignedPercent(assetPnlPercent(selectedAsset)) }})
+            </span>
+          </div>
+        </div>
         <span class="live-price">${{ selectedAsset.current_price.toFixed(2) }}</span>
       </div>
 
@@ -61,6 +77,7 @@ ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, T
 
 const emit = defineEmits(['balance-updated']);
 const assets = ref([]);
+const holdings = ref([]);
 const selectedAsset = ref(null);
 const priceHistory = ref({});
 const orderQuantity = ref(1);
@@ -68,6 +85,54 @@ const feedback = ref('');
 const feedbackType = ref('');
 
 let socket;
+
+const holdingsMap = computed(() => {
+  const map = {};
+  for (const item of holdings.value) {
+    map[item.asset_id] = item;
+  }
+  return map;
+});
+
+function ownedShares(assetId) {
+  return holdingsMap.value[assetId]?.quantity ?? 0;
+}
+
+const selectedHolding = computed(() => {
+  if (!selectedAsset.value) return null;
+  return holdingsMap.value[selectedAsset.value.id] ?? null;
+});
+
+function assetPnl(asset) {
+  const pos = holdingsMap.value[asset.id];
+  if (!pos || pos.quantity <= 0) return 0;
+  return (asset.current_price - pos.avg_buy_price) * pos.quantity;
+}
+
+function assetPnlPercent(asset) {
+  const pos = holdingsMap.value[asset.id];
+  if (!pos || pos.quantity <= 0 || !pos.avg_buy_price) return 0;
+  return ((asset.current_price - pos.avg_buy_price) / pos.avg_buy_price) * 100;
+}
+
+function formatSignedMoney(val) {
+  const sign = val >= 0 ? '+' : '-';
+  return `${sign}$${Math.abs(val).toFixed(2)}`;
+}
+
+function formatSignedPercent(val) {
+  const sign = val >= 0 ? '+' : '-';
+  return `${sign}${Math.abs(val).toFixed(2)}%`;
+}
+
+async function fetchHoldings() {
+  try {
+    const res = await axios.get('/trades/portfolio');
+    holdings.value = res.data.holdings || [];
+  } catch {
+    holdings.value = [];
+  }
+}
 
 function selectAsset(asset) {
   selectedAsset.value = asset;
@@ -110,6 +175,7 @@ async function executeOrder(type) {
     });
     feedback.value = res.data.message;
     feedbackType.value = 'success-msg';
+    await fetchHoldings();
     emit('balance-updated');
   } catch (err) {
     feedback.value = err.response?.data?.error || 'Order failed';
@@ -118,11 +184,15 @@ async function executeOrder(type) {
 }
 
 onMounted(async () => {
-  const res = await axios.get('/trades/assets');
-  assets.value = res.data;
+  const [assetsRes] = await Promise.all([
+    axios.get('/trades/assets'),
+    fetchHoldings()
+  ]);
+
+  assets.value = assetsRes.data;
   const now = new Date().toLocaleTimeString();
 
-  res.data.forEach(a => {
+  assetsRes.data.forEach(a => {
     priceHistory.value[a.ticker_symbol] = [{ time: now, price: a.current_price }];
   });
 
@@ -182,6 +252,37 @@ onUnmounted(() => {
 .company {
   font-size: 0.8rem;
   color: #94a3b8;
+}
+.owned-tag {
+  font-size: 0.78rem;
+  color: #38bdf8;
+  margin-top: 0.2rem;
+}
+.pnl-tag {
+  font-size: 0.78rem;
+  font-weight: 600;
+  margin-top: 0.15rem;
+}
+.owned-badge {
+  font-size: 0.9rem;
+  color: #38bdf8;
+  margin-top: 0.25rem;
+}
+.position-summary {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.88rem;
+  color: #cbd5e1;
+  margin-top: 0.25rem;
+}
+.pnl-badge {
+  font-weight: 700;
+}
+.profit {
+  color: #4ade80;
+}
+.loss {
+  color: #f87171;
 }
 .price {
   font-weight: 700;
