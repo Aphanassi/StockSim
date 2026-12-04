@@ -25,7 +25,7 @@ app.use(cookieParser());
 app.use('/api/auth', authRoutes);
 app.use('/api/trades', tradeRoutes);
 
-// Real-time live market feed engine (updates every 3 seconds)
+// Real-time live market feed engine
 setInterval(async () => {
   try {
     const [assets] = await pool.query('SELECT id, ticker_symbol, company_name, current_price FROM assets');
@@ -33,7 +33,6 @@ setInterval(async () => {
 
     for (const asset of assets) {
       const current = parseFloat(asset.current_price);
-      // Simulate realistic market tick (-1.5% to +1.5%)
       const changePercent = (Math.random() - 0.495) * 0.03;
       const newPrice = Math.max(1.00, parseFloat((current * (1 + changePercent)).toFixed(2)));
 

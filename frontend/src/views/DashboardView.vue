@@ -1,6 +1,6 @@
 <template>
   <div class="dashboard-grid">
-    <!-- Left Column: Live Market Watchlist -->
+    <!-- Live Market Watchlist -->
     <div class="card">
       <h3>Live Market Watchlist</h3>
       <div
@@ -24,7 +24,7 @@
       </div>
     </div>
 
-    <!-- Right Column: Dynamic Price Chart & Trade Execution -->
+    <!-- Dynamic Price Chart & Trade Execution -->
     <div class="card" v-if="selectedAsset">
       <div class="chart-header">
         <div>
